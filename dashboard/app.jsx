@@ -63,7 +63,7 @@ function Metric({ label, value, detail }) {
 }
 
 function Block({ block, subsidy }) {
-  const { sender, recipient, amount, nonce } = block.transfer;
+  const { sender, recipient, amount, nonce } = block.transfer ?? {};
   const miner = block.minerPublicKey;
   return (
     <details className="block">
@@ -71,12 +71,14 @@ function Block({ block, subsidy }) {
         <span className="block-height"><span className="chevron" aria-hidden="true">›</span> #{number(block.height)}</span>
         <code title={block.hash}>{shortHex(block.hash)}</code>
         <span className="route">
-          <code title={sender}>{shortHex(sender)}</code>
-          <span className="arrow" aria-label="to">→</span>
-          <code title={recipient}>{shortHex(recipient)}</code>
+          {block.transfer ? <>
+            <code title={sender}>{shortHex(sender)}</code>
+            <span className="arrow" aria-label="to">→</span>
+            <code title={recipient}>{shortHex(recipient)}</code>
+          </> : "Empty anchor"}
         </span>
         <span className="block-miner"><span>Mined by </span><code title={miner}>{miner ? shortHex(miner) : "Unknown"}</code></span>
-        <span className="block-amount">{number(amount)} <span>{unitLabel(amount)}</span></span>
+        <span className="block-amount">{amount == null ? "—" : units(amount)}</span>
       </summary>
       <dl className="block-detail">
         <div><dt>Block hash</dt><dd><code>{block.hash}</code></dd></div>
@@ -87,6 +89,13 @@ function Block({ block, subsidy }) {
         <div><dt>Proof nonce</dt><dd><code>{number(block.proofNonce)}</code></dd></div>
         <div><dt>Mining node public key</dt><dd><code>{miner ?? "Unknown"}</code></dd></div>
         {miner && subsidy != null && <div><dt>Block subsidy</dt><dd>{units(subsidy)}</dd></div>}
+        {block.rightsBlocks && <div><dt>Confirmed rights blocks</dt><dd>
+          {block.rightsBlocks.map((proposal, slot) => (
+            <div key={slot}>Slot {slot + 1} · {proposal
+              ? <><code title={proposal.minerPublicKey}>{shortHex(proposal.minerPublicKey)}</code> · <code>{proposal.hash}</code></>
+              : "Missed · no subsidy"}</div>
+          ))}
+        </dd></div>}
       </dl>
     </details>
   );
@@ -99,11 +108,13 @@ function Overview({ data }) {
   return (
     <>
       <section className="metrics" aria-label="Chain overview">
-        <Metric label="Block height" value={number(tip?.height)} detail={data ? number(data.chain_work) + " cumulative work" : "Active chain"} />
+        <Metric label="PoW anchor height" value={number(tip?.height)} detail={data ? number(data.chain_work) + " cumulative work" : "Active chain"} />
         <Metric label="PoW difficulty" value={number(data?.difficulty)} detail="Leading zeros in the block hash" />
         <Metric label="Miner balance" value={number(miner?.balance)} detail={data?.mining ? "Mining…" : "Subsidy · " + units(data?.block_subsidy) + " per block"} />
+        <Metric label="Treasury balance" value={number(data?.treasury?.balance)} detail={data?.treasury ? data.treasury.fee_percent + "% of transfer fees" : "Transfer fees"} />
         <Metric label="Rejected requests" value={number(data?.rejected_transfers)} detail="Transfer requests rejected since startup" />
       </section>
+      {data?.hybrid && <MiningRights hybrid={data.hybrid} />}
       <section className="node-details" aria-label="Node details">
         <div><span className="detail-label">HTTP listener</span><code>{data?.address ?? "—"}</code></div>
         <div>
@@ -121,11 +132,37 @@ function Overview({ data }) {
   );
 }
 
+function MiningRights({ hybrid }) {
+  const weights = new Map();
+  for (const right of hybrid.active_rights) weights.set(right.owner, (weights.get(right.owner) ?? 0) + 1);
+  return (
+    <section className="activity" aria-labelledby="rights-title">
+      <div className="section-head">
+        <div><h2 id="rights-title">Mining rights</h2><p>70% rights opportunities · 30% PoW anchors</p></div>
+      </div>
+      <div className="node-details">
+        <div><span className="detail-label">Allocation epoch</span>{hybrid.epoch} · {hybrid.epoch_progress} / {hybrid.epoch_length} PoW anchors</div>
+        <div><span className="detail-label">Rights blocks</span>{hybrid.confirmed_rights} confirmed · {hybrid.missed_slots} missed</div>
+        <div><span className="detail-label">Frozen allocation</span>
+          {weights.size ? [...weights].map(([owner, weight]) => (
+            <div key={owner}><code title={owner}>{shortHex(owner)}</code> · {weight} / {hybrid.active_rights.length} credits</div>
+          )) : "Bootstrap epoch · collecting PoW credits"}
+        </div>
+        <div><span className="detail-label">Next anchor's rights slots</span>
+          {hybrid.pending_slots.map(({ slot, owner, signed }) => (
+            <div key={slot}>Slot {slot + 1} · {owner ? <code title={owner}>{shortHex(owner)}</code> : "Unallocated"} · {signed ? "Signed · awaiting PoW" : owner ? "Waiting for signature" : "Skipped"}</div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function RecentBlocks({ blocks, ready, subsidy }) {
   return (
     <section className="activity" aria-labelledby="activity-title">
       <div className="section-head">
-        <div><h2 id="activity-title">Recent blocks</h2><p>Each block contains one transfer. Expand a block to see its subsidy and other details.</p></div>
+        <div><h2 id="activity-title">Recent PoW anchors</h2><p>Expand an anchor to see its transfer and confirmed rights blocks.</p></div>
         {ready && <span className="count">{blocks.length} shown</span>}
       </div>
       {blocks.length ? (
@@ -134,7 +171,7 @@ function RecentBlocks({ blocks, ready, subsidy }) {
           {blocks.map((block) => <Block key={block.hash} block={block} subsidy={subsidy} />)}
         </>
       ) : (
-        <p className="empty">{ready ? "Send a transfer from the Transfers tab to mine the first block." : "Waiting for node data…"}</p>
+        <p className="empty">{ready ? "Waiting for the first PoW anchor…" : "Waiting for node data…"}</p>
       )}
     </section>
   );

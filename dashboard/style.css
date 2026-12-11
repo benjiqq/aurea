@@ -42,7 +42,7 @@ time { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .explorer-tabs button:hover { background: #182333; color: #e9eef5; }
 .explorer-tabs button[aria-selected="true"] { border-color: #285347; background: #142822; color: var(--mint); }
 .explorer-tabs button:focus-visible, [role="tabpanel"]:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
-.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
 .metric, .node-details, .activity, .transfer { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
 .metric { padding: 17px; }
 .metric-label { color: #c7d4e2; font-size: 13px; font-weight: 600; }
@@ -57,7 +57,7 @@ time { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .transfer { margin-bottom: 26px; }
 .transfer form { padding: 0 17px 17px; }
 .transfer fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-.transfer-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(100px, .4fr); gap: 12px; }
+.transfer-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) repeat(2, minmax(100px, .4fr)); gap: 12px; }
 .transfer label { display: grid; min-width: 0; gap: 6px; font-size: 13px; font-weight: 600; color: #c7d4e2; }
 .transfer input { width: 100%; min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: #0c1016; color: #e9eef5; font: 14px ui-monospace, "SF Mono", Consolas, monospace; }
 .transfer input::placeholder { color: var(--muted); }

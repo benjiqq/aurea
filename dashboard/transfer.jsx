@@ -9,6 +9,7 @@ export default function TransferForm({ tipHash, recentBlocks, minerAddress }) {
   const [sender, setSender] = useState("");
   const [recipient, setRecipient] = useState("");
   const [amount, setAmount] = useState("");
+  const [fee, setFee] = useState("");
   const [lookup, setLookup] = useState(null);
   const [refresh, setRefresh] = useState(0);
   const [sending, setSending] = useState(false);
@@ -56,6 +57,7 @@ export default function TransferForm({ tipHash, recentBlocks, minerAddress }) {
     setSender(from);
     setRecipient(to);
     setAmount(units);
+    setFee("");
     setResult(null);
     refreshAccount();
   }
@@ -75,6 +77,7 @@ export default function TransferForm({ tipHash, recentBlocks, minerAddress }) {
           recipient: address(recipient),
           amount: amount.trim(),
           nonce: String(account.nonce),
+          ...(fee.trim() && { fee: fee.trim() }),
         }),
         signal: AbortSignal.timeout(8000),
       });
@@ -87,6 +90,7 @@ export default function TransferForm({ tipHash, recentBlocks, minerAddress }) {
 
       setLookup({ address: senderAddress, account: data.account });
       setAmount("");
+      setFee("");
       setResult({ height: data.height, hash: data.hash, message: "Transfer mined in block #" + format(data.height) + "." });
     } catch {
       setResult({ error: true, message: "Could not confirm the transfer. Check recent blocks before trying again." });
@@ -129,6 +133,12 @@ export default function TransferForm({ tipHash, recentBlocks, minerAddress }) {
               <input value={amount} onChange={(event) => setAmount(event.target.value)}
                 name="amount" placeholder="0" inputMode="numeric" pattern="[0-9]{1,78}" maxLength={78}
                 autoComplete="off" required />
+            </label>
+            <label>
+              Fee (optional)
+              <input value={fee} onChange={(event) => setFee(event.target.value)}
+                name="fee" placeholder="0" inputMode="numeric" pattern="[0-9]{1,78}" maxLength={78}
+                autoComplete="off" />
             </label>
           </div>
           <div className="transfer-actions">

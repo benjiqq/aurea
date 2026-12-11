@@ -11,6 +11,9 @@ export const chainWork = (height) => BigInt(height) * workPerBlock;
 export function blockHeader({ height, parent, timestamp, difficulty, transfer, minerPublicKey }) {
   const { sender, recipient, amount, nonce } = transfer;
   const fields = [height, parent, timestamp, difficulty, sender, recipient, amount, nonce];
+  if (transfer.fee !== undefined) {
+    return JSON.stringify(["aurea-pow-v3", ...fields, minerPublicKey, transfer.fee]);
+  }
   // Preserve the original header for blocks mined before attribution was added.
   return JSON.stringify(minerPublicKey === undefined
     ? ["aurea-pow-v1", ...fields]

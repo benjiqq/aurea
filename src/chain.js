@@ -9,6 +9,8 @@ const genesis = {
   timestamp: 0,
   hash: sha256(JSON.stringify(["aurea-genesis-v1", DIFFICULTY, allocations])),
 };
+const treasuryAccount = "treasury";
+const treasuryFeePercent = 25;
 const maxClockSkew = 120_000;
 
 export const isAddress = (value) => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
@@ -21,11 +23,13 @@ export class TransferError extends Error {
   }
 }
 
-function readTransfer(input) {
-  if (!input || Object.keys(input).length !== 4 ||
+export function readTransfer(input) {
+  const hasFee = input && Object.hasOwn(input, "fee");
+  if (!input || Object.keys(input).length !== (hasFee ? 5 : 4) ||
+      (hasFee && !isDecimal(input.fee)) ||
       !isAddress(input.sender) || !isAddress(input.recipient) ||
       !isDecimal(input.amount) || !isDecimal(input.nonce)) {
-    throw new TransferError("Provide sender, recipient, amount, and nonce. Amount and nonce must be decimal strings.");
+    throw new TransferError("Provide sender, recipient, amount, and nonce. Amount, nonce, and optional fee must be decimal strings.");
   }
 
   const { sender, recipient } = input;
@@ -33,7 +37,17 @@ function readTransfer(input) {
   const nonce = BigInt(input.nonce);
   if (sender === recipient) throw new TransferError("Choose a different recipient.");
   if (amount === 0n) throw new TransferError("Amount must be greater than zero.");
-  return { sender, recipient, amount: amount.toString(), nonce: nonce.toString() };
+  const transfer = { sender, recipient, amount: amount.toString(), nonce: nonce.toString() };
+  if (hasFee) transfer.fee = BigInt(input.fee).toString();
+  return transfer;
+}
+
+export function readBlockTransfer(input) {
+  const transfer = readTransfer(input);
+  if (transfer.amount !== input.amount || transfer.nonce !== input.nonce || transfer.fee !== input.fee) {
+    throw new Error("Invalid transfer encoding.");
+  }
+  return transfer;
 }
 
 function mine(header) {
@@ -45,7 +59,7 @@ function mine(header) {
   });
 }
 
-class Ledger {
+export class Ledger {
   constructor(blockSubsidy, tip = genesis, accounts = new Map(allocations.map(([address, balance]) => [
     address, { balance: BigInt(balance), nonce: 0n },
   ]))) {
@@ -63,12 +77,16 @@ class Ledger {
     return { address, balance: balance.toString(), nonce: nonce.toString() };
   }
 
+  treasuryStatus() {
+    return { balance: this.#balance(treasuryAccount).balance.toString(), fee_percent: treasuryFeePercent };
+  }
+
   checkTransfer(transfer) {
     const sender = this.#balance(transfer.sender);
     if (sender.nonce !== BigInt(transfer.nonce)) {
       throw new TransferError("Sender nonce changed. Check the account and try again.", 409);
     }
-    if (sender.balance < BigInt(transfer.amount)) {
+    if (sender.balance < BigInt(transfer.amount) + BigInt(transfer.fee ?? "0")) {
       throw new TransferError("Sender has insufficient balance.", 422);
     }
     return sender;
@@ -84,8 +102,8 @@ class Ledger {
         !Number.isSafeInteger(block.proofNonce) || block.proofNonce < 0) {
       throw new Error("Invalid block header.");
     }
-    const transfer = readTransfer(block.transfer);
-    if (transfer.amount !== block.transfer.amount || transfer.nonce !== block.transfer.nonce ||
+    const transfer = readBlockTransfer(block.transfer);
+    if ((!hasMiner && transfer.fee !== undefined) ||
         block.hash !== proofHash(blockHeader(block), block.proofNonce) || !meetsTarget(block.hash)) {
       throw new Error("Invalid block proof or transfer encoding.");
     }
@@ -93,17 +111,32 @@ class Ledger {
       throw new Error("Invalid block miner signature.");
     }
 
-    const sender = this.checkTransfer(transfer);
-    const recipient = this.#balance(transfer.recipient);
-    const amount = BigInt(transfer.amount);
-    const changes = new Map([
-      [transfer.sender, { balance: sender.balance - amount, nonce: sender.nonce + 1n }],
-      [transfer.recipient, { balance: recipient.balance + amount, nonce: recipient.nonce }],
-    ]);
-    if (hasMiner && this.blockSubsidy > 0n) {
-      const address = addressFromPublicKey(block.minerPublicKey);
+    return this.changesFor(transfer, hasMiner ? block.minerPublicKey : undefined);
+  }
+
+  changesFor(transfer, minerPublicKey) {
+    const changes = new Map();
+    let minerReward = this.blockSubsidy;
+    if (transfer !== null) {
+      const sender = this.checkTransfer(transfer);
+      const recipient = this.#balance(transfer.recipient);
+      const amount = BigInt(transfer.amount);
+      const fee = BigInt(transfer.fee ?? "0");
+      const treasuryShare = fee * BigInt(treasuryFeePercent) / 100n;
+      minerReward += fee - treasuryShare;
+      for (const [address, account] of [
+        [transfer.sender, { balance: sender.balance - amount - fee, nonce: sender.nonce + 1n }],
+        [transfer.recipient, { balance: recipient.balance + amount, nonce: recipient.nonce }],
+      ]) changes.set(address, account);
+      if (treasuryShare > 0n) {
+        const treasury = this.#balance(treasuryAccount);
+        changes.set(treasuryAccount, { balance: treasury.balance + treasuryShare, nonce: treasury.nonce });
+      }
+    }
+    if (minerPublicKey && minerReward > 0n) {
+      const address = addressFromPublicKey(minerPublicKey);
       const miner = changes.get(address) ?? this.#balance(address);
-      changes.set(address, { balance: miner.balance + this.blockSubsidy, nonce: miner.nonce });
+      changes.set(address, { balance: miner.balance + minerReward, nonce: miner.nonce });
     }
     return changes;
   }
@@ -213,6 +246,7 @@ export class Chain {
       mining: Boolean(this.#mining),
       difficulty: DIFFICULTY,
       block_subsidy: this.blockSubsidy,
+      treasury: this.#ledger.treasuryStatus(),
       recent_blocks: this.#recent.all().map(({ body }) => JSON.parse(body)),
     };
   }

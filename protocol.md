@@ -1,8 +1,10 @@
 # Aurea - Proof of concept
 
-Aurea explores whether a blockchain can separate the competition for mining rights from day-to-day block production. The proposed hybrid schedules 51% of block opportunities for miners who earn temporary rights through proof of work (PoW) and 49% for ordinary PoW miners. Ordinary PoW blocks confirm rights-produced blocks and determine which chain nodes follow.
+Aurea explores whether a blockchain can separate the competition for mining rights from day-to-day block production. The proposed hybrid schedules 70% of block opportunities for miners who earn temporary rights through proof of work (PoW) and 30% for ordinary PoW miners. Ordinary PoW blocks confirm rights-produced blocks and determine which chain nodes follow.
 
 The proof of concept examines how the hybrid would allocate rights, handle missed slots, and settle competing histories. It also compares auctions, delayed rewards, and separate issuance as ways to change how miners compete for rewards.
+
+The [V0 implementation](rights-v0.md) uses six-PoW-anchor epochs and earns allocation credits from ordinary PoW anchors. It implements frozen allocations, expiring rights, provisional signatures, PoW batch confirmation, SQLite replay, peer synchronization, and a live dashboard. Separate allocation tickets and longer windows remain design targets.
 
 ## 1. The economics of conventional PoW
 
@@ -60,15 +62,15 @@ Miners compete in a 24-hour PoW window. Each miner's share of accepted work dete
 
 A shorter competition window can still lead to high total expenditure. If the rights are worth $10M, miners can spend nearly $10M competing to acquire them.
 
-### Hybrid variant with 51% mining rights and 49% ordinary PoW
+### Hybrid variant with 70% mining rights and 30% ordinary PoW
 
-Run both production modes on one chain. Each cycle has 49 ordinary PoW blocks and 51 scheduled rights slots. Each PoW block is preceded by one rights slot, with a second slot before two evenly spaced PoW blocks per cycle. With equal block subsidies, the schedule gives rights holders 51% of potential issuance. A missed rights slot pays no subsidy, so the realized split can differ.
+Run both production modes on one chain. The split is a fixed protocol constant. Each ten-slot cycle follows the sequence rights, rights, PoW, rights, rights, PoW, rights, rights, rights, PoW. Each PoW block confirms the two or three rights slots immediately preceding it. With equal block subsidies, the schedule gives rights holders 70% of potential issuance. A missed rights slot pays no subsidy, so the realized split can differ.
 
 #### Ticket allocation
 
 During a roughly 24-hour allocation window, miners submit tickets that meet a protocol-set hash target and commit to the upcoming rights epoch, a recent PoW block, and the miner's public key. Nodes count each valid ticket included in the chain once. For a prototype, keep the ticket target fixed within each window so each ticket carries equal weight. Close the window far enough ahead of activation for the tally to gain PoW confirmations, then use a public seed to draw a winning ticket for each rights slot in the roughly 30-day epoch.
 
-A miner with 10% of accepted tickets can expect 10% of the rights slots, or 5.1% of all scheduled block opportunities, plus any ordinary PoW blocks they mine. The prototype can measure both windows in ordinary PoW block heights calibrated to the intended durations. Rights expire at the end of the epoch.
+A miner with 10% of accepted tickets can expect 10% of the rights slots, or 7% of all scheduled block opportunities, plus any ordinary PoW blocks they mine. The prototype can measure both windows in ordinary PoW block heights calibrated to the intended durations. Rights expire at the end of the epoch.
 
 #### Block production and confirmation
 

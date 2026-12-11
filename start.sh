@@ -16,11 +16,11 @@ for option in "$@"; do
 done
 
 if "$standalone"; then
-  databases=(data/aurea.sqlite3)
+  databases=(data/aurea-hybrid-v2.sqlite3)
   ports=(8080)
   peers=("")
 else
-  databases=(data/aurea-a.sqlite3 data/aurea-b.sqlite3)
+  databases=(data/aurea-hybrid-v2-a.sqlite3 data/aurea-hybrid-v2-b.sqlite3)
   ports=(8081 8082)
   peers=(http://127.0.0.1:8082 http://127.0.0.1:8081)
 fi
@@ -77,8 +77,9 @@ trap 'exit 143' TERM
 
 for index in "${!databases[@]}"; do
   database=${databases[index]}
-  # Keep this key path stable across ledger resets.
-  AUREA_DB="$database" AUREA_NODE_KEY="secrets/${database##*/}.node-key.pem" \
+  database_name=${database##*/}
+  # Keep this key path stable across ledger versions and resets.
+  AUREA_DB="$database" AUREA_NODE_KEY="secrets/${database_name/-v2/}.node-key.pem" \
     PORT="${ports[index]}" AUREA_PEERS="${peers[index]}" node src/server.js &
   pids+=("$!")
 done

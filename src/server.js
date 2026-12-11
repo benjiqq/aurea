@@ -1,8 +1,9 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { Chain, TransferError, isAddress } from "./chain.js";
+import { TransferError, isAddress } from "./chain.js";
+import { HybridChain } from "./hybrid-chain.js";
 import { addressFromPublicKey, generateWallet } from "./keys.js";
-import { blockBatchSize, isHash, peerRules, PeerSync, readPeerUrls } from "./peers.js";
+import { blockBatchSize, isHash, PeerSync, readPeerUrls } from "./peers.js";
 
 const host = "127.0.0.1";
 const port = Number(process.env.PORT ?? 8080);
@@ -23,14 +24,14 @@ for (const [route, [path, type]] of assets) {
   }
 }
 
-const databasePath = process.env.AUREA_DB ?? "data/aurea.sqlite3";
+const databasePath = process.env.AUREA_DB ?? "data/aurea-hybrid-v2.sqlite3";
 const keyPath = process.env.AUREA_NODE_KEY ??
-  (process.env.AUREA_DB === undefined ? "secrets/aurea.sqlite3.node-key.pem" : undefined);
+  (process.env.AUREA_DB === undefined ? "secrets/aurea-hybrid.sqlite3.node-key.pem" : undefined);
 if (process.env.AUREA_DB === undefined) mkdirSync("data", { recursive: true });
 if (process.env.AUREA_DB === undefined && process.env.AUREA_NODE_KEY === undefined) {
   mkdirSync("secrets", { recursive: true, mode: 0o700 });
 }
-const chain = new Chain(databasePath, {
+const chain = new HybridChain(databasePath, {
   keyPath,
   blockSubsidy: process.env.AUREA_BLOCK_SUBSIDY,
 });
@@ -123,14 +124,15 @@ const server = createServer({ requestTimeout: 10_000 }, async (request, response
       return;
     }
     if (path === "/api/peer/tip" || path === "/api/peer/blocks") {
-      if (request.headers["x-aurea-peer-rules"] !== peerRules) {
+      if (request.headers["x-aurea-peer-rules"] !== chain.consensusRules) {
         json(response, 426, { message: "Incompatible ledger rules." });
       } else if (path === "/api/peer/tip") {
         json(response, 200, {
           genesis: chain.genesisHash,
           tip: chain.tip,
-          rules: peerRules,
+          rules: chain.consensusRules,
           block_subsidy: chain.blockSubsidy,
+          proposals: chain.proposals(),
         });
       } else {
         sendPeerBlocks(response, query);
@@ -187,7 +189,26 @@ server.listen(port, host, () => {
   console.log("Aurea node listening at " + localUrl);
 });
 
+// Empty PoW anchors advance allocation and expiry even without transfers.
+let miningTimer;
+let stopping = false;
+function scheduleMining() {
+  // Jitter lets local peers discover competing anchors at different times.
+  miningTimer = setTimeout(async () => {
+    try {
+      await chain.mineBlock();
+    } catch (error) {
+      if (!(error instanceof TransferError && error.status === 409)) console.error(error);
+    } finally {
+      if (!stopping) scheduleMining();
+    }
+  }, 1500 + Math.random() * 1500);
+}
+scheduleMining();
+
 function shutdown() {
+  stopping = true;
+  clearTimeout(miningTimer);
   const stopped = peerSync.stop();
   server.close(async () => {
     await stopped;

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -eo pipefail
+cd -- "$(dirname -- "$0")"
+exec node src/simulate-activity.js "$@"

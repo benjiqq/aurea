@@ -9,9 +9,9 @@ usage() {
 
 if (( $# > 1 )); then usage; fi
 case "${1-}" in
-  "") ports=(8081 8082); databases=(data/aurea-a.sqlite3 data/aurea-b.sqlite3) ;;
-  --standalone) ports=(8080); databases=(data/aurea.sqlite3) ;;
-  --all) ports=(8080 8081 8082); databases=(data/aurea.sqlite3 data/aurea-a.sqlite3 data/aurea-b.sqlite3) ;;
+  "") ports=(8081 8082); databases=(data/aurea-hybrid-v2-a.sqlite3 data/aurea-hybrid-v2-b.sqlite3) ;;
+  --standalone) ports=(8080); databases=(data/aurea-hybrid-v2.sqlite3) ;;
+  --all) ports=(8080 8081 8082); databases=(data/aurea-hybrid-v2.sqlite3 data/aurea-hybrid-v2-a.sqlite3 data/aurea-hybrid-v2-b.sqlite3) ;;
   *) usage ;;
 esac
 

@@ -21,12 +21,12 @@ export function readPeerUrls(config) {
 
 class PeerError extends Error {}
 
-async function fetchJson(url, signal) {
+async function fetchJson(url, signal, rules = peerRules) {
   let response;
   try {
     response = await fetch(url, {
       redirect: "error",
-      headers: { "X-Aurea-Peer-Rules": peerRules },
+      headers: { "X-Aurea-Peer-Rules": rules },
       signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
     });
   } catch {
@@ -52,9 +52,9 @@ async function fetchJson(url, signal) {
   }
 }
 
-async function fetchBlocks(url, tip, from, limit, signal) {
+async function fetchBlocks(url, tip, from, limit, signal, rules) {
   const query = new URLSearchParams({ from, through: tip.height, anchor: tip.hash, limit });
-  const blocks = await fetchJson(url + "/api/peer/blocks?" + query, signal);
+  const blocks = await fetchJson(url + "/api/peer/blocks?" + query, signal, rules);
   const expected = Math.min(limit, tip.height - from + 1);
   if (!Array.isArray(blocks) || blocks.length !== expected) {
     throw new PeerError("Invalid response");
@@ -64,7 +64,7 @@ async function fetchBlocks(url, tip, from, limit, signal) {
 
 async function findAncestor(chain, url, tip, signal) {
   async function matches(height) {
-    const [block] = await fetchBlocks(url, tip, height, 1, signal);
+    const [block] = await fetchBlocks(url, tip, height, 1, signal, chain.consensusRules);
     if (block?.height !== height || !isHash(block.hash)) throw new PeerError("Invalid response");
     return chain.hashAt(height) === block.hash;
   }
@@ -84,9 +84,9 @@ async function findAncestor(chain, url, tip, signal) {
   return { height: low, hash: chain.hashAt(low) };
 }
 
-async function* fetchBranch(url, tip, from, signal) {
+async function* fetchBranch(url, tip, from, signal, rules) {
   while (from <= tip.height) {
-    const blocks = await fetchBlocks(url, tip, from, blockBatchSize, signal);
+    const blocks = await fetchBlocks(url, tip, from, blockBatchSize, signal, rules);
     yield blocks;
     from += blocks.length;
   }
@@ -119,18 +119,22 @@ export class PeerSync {
     const { url } = peer;
     const { signal } = this.#controller;
     try {
-      const summary = await fetchJson(url + "/api/peer/tip", signal);
+      const rules = this.#chain.consensusRules ?? peerRules;
+      const summary = await fetchJson(url + "/api/peer/tip", signal, rules);
       const tip = summary?.tip;
       if (!isHeight(tip?.height) || !isHash(tip.hash) || !isHash(summary.genesis)) {
         throw new PeerError("Invalid response");
       }
       if (summary.genesis !== this.#chain.genesisHash) throw new PeerError("Different genesis");
-      if (summary.rules !== peerRules) throw new PeerError("Incompatible rules");
+      if (summary.rules !== rules) throw new PeerError("Incompatible rules");
       if (summary.block_subsidy !== this.#chain.blockSubsidy) throw new PeerError("Different block subsidy");
       if (tip.height === 0 && tip.hash !== summary.genesis) throw new PeerError("Invalid response");
 
       const local = this.#chain.tip;
       if (tip.height <= local.height) {
+        if (tip.hash === local.hash && this.#chain.receiveProposals) {
+          this.#chain.receiveProposals(summary.proposals ?? []);
+        }
         peer.status = tip.hash === local.hash ? "Synced" :
           tip.height === local.height ? "Equal work fork" : "Peer behind";
         return;
@@ -138,8 +142,11 @@ export class PeerSync {
 
       peer.status = "Syncing";
       const ancestor = await findAncestor(this.#chain, url, tip, signal);
-      const batches = fetchBranch(url, tip, ancestor.height + 1, signal);
+      const batches = fetchBranch(url, tip, ancestor.height + 1, signal, rules);
       const adopted = await this.#chain.adoptBranch(ancestor, tip, batches);
+      if (this.#chain.tip.hash === tip.hash && this.#chain.receiveProposals) {
+        this.#chain.receiveProposals(summary.proposals ?? []);
+      }
       peer.status = adopted || this.#chain.tip.hash === tip.hash ? "Synced" : "Tip changed";
     } catch (error) {
       peer.status = error instanceof PeerError ? error.message : "Branch rejected";
